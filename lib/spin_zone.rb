@@ -1,35 +1,24 @@
-# frozen_string_literal: true
 # strict: true
 
+# SpinZone: IANA time zones for CRuby and native Spinel programs using system TZif
+# zoneinfo files and POSIX TZ footer rules. Zero runtime dependencies.
 require_relative "spin_zone/version"
+require_relative "spin_zone/errors"
+require_relative "spin_zone/period"
+require_relative "spin_zone/calendar"
+require_relative "spin_zone/posix_rule"
+require_relative "spin_zone/tzif"
+require_relative "spin_zone/locator"
+require_relative "spin_zone/zone"
 
 module SpinZone
-  @init_count = (@init_count || 0) + 1
-
-  def self.init_count = @init_count
-
-  # Format a trimmed label with an exclamation mark.
-  # Raises ArgumentError when the input is nil or blank.
-  def self.label(name)
-    raise ArgumentError, "name must be a non-empty String" unless name.is_a?(String)
-
-    trimmed = name.strip
-    raise ArgumentError, "name must not be blank" if trimmed.empty?
-
-    trimmed.upcase + "!"
+  def self.get(name, dir: nil)
+    path = Locator.resolve_path(name, dir)
+    load_file(path, name: String(name))
   end
 
-  # Join non-empty tokens with a separator while preserving Unicode characters.
-  def self.join_tags(tags, separator = " · ")
-    raise ArgumentError, "tags must be an Array" unless tags.is_a?(Array)
-
-    cleaned = []
-    tags.each do |tag|
-      next if tag.nil?
-
-      text = tag.to_s.strip # strict: allow a tag may be any object
-      cleaned << text unless text.empty?
-    end
-    cleaned.join(separator)
-  end
+  def self.load_file(path, name: "custom") = TZif.parse(File.binread(path), name)
+  def self.parse(bytes, name: "custom") = TZif.parse(bytes, name)
+  def self.zoneinfo_dir(dir = nil) = Locator.zoneinfo_dir(dir)
+  def self.valid_name?(name) = Locator.valid_name?(name)
 end

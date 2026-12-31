@@ -1,23 +1,241 @@
 # Public signatures of SpinZone, written by hand, and shipped in the gem.
-#
-# They describe what the code does, not what we would like it to do: a Spinel build with
-# `--rbs sig` trusts them and emits native code from them, so a wrong signature here is a
-# wrong program there. Keep them in step with lib/: bin/verify validates them with
-# `rbs -I sig validate` and builds the parity test with them under `--strict-rbs` and
-# `-DSP_RBS_CHECK`.
-#
-# A parameter the code checks itself stays typed for its callers, and the check stays in
-# the code: label still raises ArgumentError for nil, which every signed slot accepts.
+# A Spinel build with `--rbs sig` trusts them, so keep them in step with lib/:
+# bin/verify validates them with `rbs -I sig validate` and builds the parity test
+# with `--strict-rbs` and `-DSP_RBS_CHECK`.
 module SpinZone
   VERSION: String
 
-  # How many times the library body has run (1 once loaded, whatever the require order).
-  def self.init_count: () -> Integer
+  def self.get: (untyped name, ?dir: String?) -> Zone
+  def self.load_file: (String path, ?name: String) -> Zone
+  def self.parse: (String bytes, ?name: String) -> Zone
+  def self.zoneinfo_dir: (?String? dir) -> String
+  def self.valid_name?: (untyped name) -> bool
 
-  # The name trimmed and upcased, with "!". Raises ArgumentError for nil or a blank name.
-  def self.label: (String name) -> String
+  class Error < StandardError
+  end
 
-  # The non-empty tags, trimmed, joined with separator. nil tags are skipped. Raises
-  # ArgumentError unless tags is an Array.
-  def self.join_tags: (Array[untyped] tags, ?String separator) -> String
+  class InvalidZoneName < Error
+  end
+
+  class UnknownZone < Error
+  end
+
+  class MissingTzdata < Error
+  end
+
+  class InvalidTzfile < Error
+  end
+
+  class AmbiguousTime < Error
+  end
+
+  class NonexistentTime < Error
+  end
+
+  class Period
+    @dst: bool
+
+    attr_reader offset: Integer
+    attr_reader abbreviation: String
+
+    def initialize: (Integer offset, bool dst, String abbreviation) -> void
+    def dst?: () -> bool
+    def utc_offset: () -> Integer
+    def format_offset: () -> String
+    def ==: (untyped other) -> bool
+    def to_s: () -> String
+
+    private
+
+    def two_digits: (Integer value) -> String
+  end
+
+  module Calendar
+    SECONDS_PER_DAY: Integer
+    MONTH_DAYS: Array[Integer]
+
+    def self.leap_year?: (Integer year) -> bool
+    def self.days_in_month: (Integer year, Integer month) -> Integer
+    def self.days_from_civil: (Integer year, Integer month, Integer day) -> Integer
+    def self.civil_from_days: (Integer days) -> Array[Integer]
+    def self.civil_from_doy: (Integer year, Integer doy) -> Array[Integer]
+    def self.year_from_epoch: (Integer sec) -> Integer
+    def self.weekday_from_days: (Integer days) -> Integer
+    def self.epoch_seconds: (Integer year, Integer month, Integer day, Integer hour, Integer min, Integer sec) -> Integer
+    def self.next_day: (Integer year, Integer month, Integer day) -> Array[Integer]
+    def self.validate_date: (Integer year, Integer month, Integer day) -> nil
+    def self.validate_time: (Integer hour, Integer min, Integer sec) -> nil
+  end
+
+  class AnnualRule
+    KIND_M: Integer
+    KIND_J: Integer
+    KIND_N: Integer
+    DEFAULT_TIME_SEC: Integer
+
+    attr_reader kind: Integer
+    attr_reader month: Integer
+    attr_reader week: Integer
+    attr_reader wday: Integer
+    attr_reader day_of_year: Integer
+    attr_reader time_sec: Integer
+
+    def initialize: (Integer kind, Integer month, Integer week, Integer wday, Integer day_of_year, Integer time_sec) -> void
+    def transition_utc: (Integer year, Integer from_offset) -> Integer
+
+    private
+
+    def transition_day: (Integer year) -> Integer
+    def month_week_day: (Integer year) -> Integer
+  end
+
+  class PosixScanner
+    @text: String
+    @len: Integer
+
+    attr_reader pos: Integer
+
+    def initialize: (String text) -> void
+    def eof?: () -> bool
+    def peek: () -> Integer
+    def consume: (Integer byte) -> bool
+    def read_name: () -> String
+    def read_signed_offset: (invert: bool) -> Integer
+    def read_uint: (Integer max_digits) -> Integer
+    def read_rule: () -> AnnualRule
+
+    private
+
+    def read_quoted_name: () -> String
+    def read_month_rule: () -> AnnualRule
+    def validate_month_rule: (Integer month, Integer week, Integer wday) -> nil
+    def read_optional_time: () -> Integer
+    def letter?: (Integer byte) -> bool
+  end
+
+  class PosixRule
+    @start_rule: AnnualRule?
+    @end_rule: AnnualRule?
+
+    attr_reader std_period: Period
+    attr_reader dst_period: Period?
+
+    def self.parse: (String? raw) -> PosixRule?
+    def self.parse_dst_tail: (PosixScanner scanner, Period std_period) -> PosixRule
+
+    def initialize: (Period std_period, Period? dst_period, AnnualRule? start_rule, AnnualRule? end_rule) -> void
+    def dst_rules?: () -> bool
+    def period_at: (Integer utc_sec) -> Period
+    def collect_year_window: (Integer year, Array[Integer] ts_list, Array[bool] dst_flags) -> nil
+
+    private
+
+    def sort_pairs: (Array[Integer] raw_ts, Array[bool] raw_dst, Array[Integer] ts_list, Array[bool] dst_flags) -> untyped
+    def pick_earliest: (Array[Integer] raw_ts, Array[bool] raw_dst, Array[Integer] used) -> Integer
+    def earlier?: (Integer ts_a, bool dst_a, Integer ts_b, bool dst_b) -> bool
+  end
+
+  class TypeTable
+    attr_reader offsets: Array[Integer]
+    attr_reader dsts: Array[bool]
+    attr_reader abbrs: Array[String]
+
+    def initialize: (Array[Integer] offsets, Array[bool] dsts, Array[String] abbrs) -> void
+    def length: () -> Integer
+    def period_at: (Integer index) -> Period
+  end
+
+  module TZif
+    MAGIC: String
+    HEADER_SIZE: Integer
+    VERSIONS: Array[Integer]
+    INT32_SIGN: Integer
+    INT32_MOD: Integer
+
+    def self.parse: (String bytes, String name) -> Zone
+    def self.read_header: (String bytes, Integer offset, String name) -> Array[Integer]
+    def self.block_size: (Array[Integer] counts, Integer time_bytes) -> Integer
+    def self.parse_block: (String bytes, Integer offset, Integer time_bytes, String name, bool has_footer) -> Zone
+    def self.parse_type_table: (String bytes, Integer pos, Integer type_count, Integer char_count, String name) -> TypeTable
+    def self.read_transitions: (String bytes, Integer pos, Integer count, Integer time_bytes) -> Array[Integer]
+    def self.read_bytes: (String bytes, Integer pos, Integer count) -> Array[Integer]
+    def self.read_u32: (String bytes, Integer pos) -> Integer
+    def self.read_i32: (String bytes, Integer pos) -> Integer
+    def self.read_i64: (String bytes, Integer pos) -> Integer
+    def self.read_cstring: (String blob, Integer start, String name) -> String
+    def self.validate_indices: (Array[Integer] indices, Integer type_count, String name) -> nil
+    def self.parse_footer: (String bytes, Integer start, String name) -> PosixRule?
+  end
+
+  module Locator
+    DEFAULT_DIRS: Array[String]
+    METADATA_NAMES: Array[String]
+    MAX_NAME_BYTES: Integer
+    PUNCT_BYTES: Array[Integer]
+
+    def self.valid_name?: (untyped name) -> bool
+    def self.valid_name_str?: (String name) -> bool
+    def self.zoneinfo_dir: (?String? explicit) -> String
+    def self.resolve_path: (untyped name, ?String? dir) -> String
+    def self.valid_segments?: (String name) -> bool
+    def self.valid_segment_bytes?: (String segment) -> bool
+    def self.allowed_byte?: (Integer byte) -> bool
+    def self.digit_or_upper?: (Integer byte) -> bool
+    def self.lower?: (Integer byte) -> bool
+  end
+
+  class Zone
+    SEARCH_WINDOW: Integer
+
+    @transitions: Array[Integer]
+    @type_indices: Array[Integer]
+    @table: TypeTable
+    @footer: PosixRule?
+
+    attr_reader name: String
+
+    def initialize: (
+      String name,
+      Array[Integer] transitions,
+      Array[Integer] type_indices,
+      TypeTable table,
+      PosixRule? footer
+    ) -> void
+    def period_at: (Time | Integer utc_time) -> Period
+    def offset_at: (Time | Integer utc_time) -> Integer
+    def dst?: (Time | Integer utc_time) -> bool
+    def abbreviation: (Time | Integer utc_time) -> String
+    def utc_to_local: (Time | Integer utc_time) -> Time
+    def local_to_utc: (
+      Integer year,
+      Integer month,
+      Integer day,
+      ?Integer hour,
+      ?Integer min,
+      ?Integer sec,
+      ?dst: bool?,
+      ?ambiguous: Symbol,
+      ?nonexistent: Symbol
+    ) -> Time
+    def day_start: (Integer year, Integer month, Integer day) -> Time
+    def day_end: (Integer year, Integer month, Integer day) -> Time
+    def day_range: (Integer year, Integer month, Integer day) -> Array[Time]
+    def period_at_sec: (Integer utc_sec) -> Period
+
+    private
+
+    def to_epoch_sec: (Time | Integer utc_time) -> Integer
+    def coerce_utc_time: (Time | Integer utc_time) -> Time
+    def find_transition_index: (Integer utc_sec) -> Integer
+    def matching_utc_seconds: (Integer wall_sec) -> Array[Integer]
+    def collect_candidate_offsets: (Integer wall_sec) -> Array[Integer]
+    def transitions_in_window: (Integer low, Integer high) -> Array[Integer]
+    def collect_table_transitions: (Integer low, Integer high, Array[Integer] found) -> nil
+    def collect_footer_transitions: (Integer low, Integer high, Array[Integer] found) -> nil
+    def in_footer_window?: (Integer timestamp, Integer low, Integer high, Integer? last_table) -> bool
+    def resolve_ambiguous: (Integer wall_sec, Array[Integer] matches, bool? dst, Symbol policy) -> Time
+    def resolve_nonexistent: (Integer wall_sec, Symbol policy) -> Time
+    def resolve_gap: (Integer wall_sec, Symbol policy) -> Time
+    def format_wall: (Integer wall_sec) -> String
+  end
 end
