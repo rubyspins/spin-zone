@@ -4,6 +4,8 @@ module SpinZone
   # One loaded IANA time zone: binary-search TZif transitions plus POSIX TZ footer rules.
   class Zone
     SEARCH_WINDOW = 86_400
+    AMBIGUOUS_POLICIES = %i[raise first last].freeze
+    NONEXISTENT_POLICIES = %i[raise next shift].freeze
 
     attr_reader :name
 
@@ -32,6 +34,7 @@ module SpinZone
     # - ambiguous: :raise | :first | :last
     # - nonexistent: :raise | :next | :shift
     def local_to_utc(year, month, day, hour = 0, min = 0, sec = 0, dst: nil, ambiguous: :raise, nonexistent: :raise)
+      validate_policies(ambiguous, nonexistent)
       wall_sec = Calendar.epoch_seconds(year, month, day, hour, min, sec)
       matches = matching_utc_seconds(wall_sec)
       return Time.at(matches[0]).utc if matches.length == 1
@@ -72,6 +75,14 @@ module SpinZone
     end
 
     private
+
+    # On every call, so a misspelled policy doesn't wait for the hour the clocks change.
+    def validate_policies(ambiguous, nonexistent)
+      raise ArgumentError, "invalid ambiguous policy: #{ambiguous.inspect}" unless AMBIGUOUS_POLICIES.include?(ambiguous)
+      raise ArgumentError, "invalid nonexistent policy: #{nonexistent.inspect}" unless NONEXISTENT_POLICIES.include?(nonexistent)
+
+      nil
+    end
 
     def to_epoch_sec(utc_time) = coerce_utc_time(utc_time).to_i
 
@@ -167,25 +178,15 @@ module SpinZone
         filtered = matches.select { |u| period_at_sec(u).dst? == dst }
         return Time.at(filtered[0]).utc if filtered.length == 1
       end
-      case policy
-      when :first then Time.at(matches[0]).utc
-      when :last then Time.at(matches[-1]).utc
-      when :raise
-        raise AmbiguousTime, "#{@name}: local time #{format_wall(wall_sec)} is ambiguous"
-      else
-        raise ArgumentError, "invalid ambiguous policy: #{policy.inspect}"
-      end
+      raise AmbiguousTime, "#{@name}: local time #{format_wall(wall_sec)} is ambiguous" if policy == :raise
+
+      Time.at(policy == :first ? matches[0] : matches[-1]).utc
     end
 
     def resolve_nonexistent(wall_sec, policy)
-      case policy
-      when :raise
-        raise NonexistentTime, "#{@name}: local time #{format_wall(wall_sec)} does not exist"
-      when :next, :shift
-        resolve_gap(wall_sec, policy)
-      else
-        raise ArgumentError, "invalid nonexistent policy: #{policy.inspect}"
-      end
+      raise NonexistentTime, "#{@name}: local time #{format_wall(wall_sec)} does not exist" if policy == :raise
+
+      resolve_gap(wall_sec, policy)
     end
 
     def resolve_gap(wall_sec, policy)

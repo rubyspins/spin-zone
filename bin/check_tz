@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bin/check_tz: compares SpinZone against CRuby's own TZ handling across every zone and
-# transition in the system zoneinfo database (1970..2037 vs CRuby TZ, plus 2039..2100
-# POSIX footer transitions) on CRuby and Spinel (unsigned and --strict-rbs -DSP_RBS_CHECK).
+# transition in the system zoneinfo database (1970..2037), and with Python's zoneinfo from 1900
+# to 2100, then CRuby with Spinel (unsigned and --strict-rbs -DSP_RBS_CHECK).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LANG="${LANG:-en_US.UTF-8}"
@@ -81,6 +81,16 @@ end
 abort "FAIL: #{mismatches} mismatches vs CRuby TZ" unless mismatches.zero?
 puts "PASS cruby TZ parity: #{checked_cruby} instants across #{zones.length} IANA zones (1970..2037)"
 RUBY
+
+# Python reads the same files with its own code, up to 2100 and in both directions.
+zoneinfo=$(ruby -I lib -r spin_zone -e 'puts SpinZone.zoneinfo_dir')
+pids=()
+for part in 0 1 2 3; do
+  ruby --enable-frozen-string-literal -I lib integration/zoneinfo_dump.rb "$part" 4 > "$data/zoneinfo-$part.txt" &
+  pids+=($!)
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+cat "$data"/zoneinfo-?.txt | python3 integration/zoneinfo_compare.py "$zoneinfo"
 
 # 2. Verify CRuby SpinZone eval, Spinel unsigned eval, and Spinel signed eval match identically
 ruby --enable-frozen-string-literal -I lib integration/tz_eval.rb "$manifest" > "$data/ruby.txt"

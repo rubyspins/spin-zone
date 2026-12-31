@@ -17,7 +17,7 @@ Needs system `tzdata` (`/usr/share/zoneinfo`, or `TZDIR` / `dir:`). Minimal cont
 ```ruby
 require "spin_zone"
 
-zone = SpinZone.get("America/Chicago")
+zone = SpinZone.get("America/Chicago") # reads the file: keep the zone, threads can share it
 
 # UTC -> local Time (same instant, zone's UTC offset applied)
 local = zone.utc_to_local(Time.utc(2026, 7, 15, 12, 0, 0))
@@ -48,6 +48,7 @@ zone.day_end(2026, 3, 8)                             # => 2026-03-09 04:59:59 UT
 - **TZif v1/v2/v3/v4 + POSIX TZ footer:** Reads 64-bit transition tables and evaluates RFC 8536 POSIX TZ footers (`Mm.w.d`, `Jn`, `n`, signed `/time` including negative and `>= 24:00` hours, northern and southern hemisphere DST) for dates through 2100 and beyond.
 - **Safe zone names:** Rejects path traversal (`..`), leading/trailing slashes, backslashes, NUL bytes, metadata files (`zone.tab`, `posixrules`), and symlinks escaping the zoneinfo root (`SpinZone::InvalidZoneName`).
 - **Explicit ambiguity and gap errors:** `local_to_utc` raises `SpinZone::AmbiguousTime` or `SpinZone::NonexistentTime` by default unless `dst:`, `ambiguous:`, or `nonexistent:` is specified.
+- **Leap seconds:** the `right/` files count them and `Time` does not, so they raise `SpinZone::InvalidTzfile`.
 - **Zero runtime dependencies:** Pure Ruby with hand-written RBS signatures in `sig/spin_zone.rbs`.
 
 ## Verification
@@ -59,7 +60,7 @@ zone.day_end(2026, 3, 8)                             # => 2026-03-09 04:59:59 UT
 ./bin/check_tz
 ```
 
-Verified against CRuby's own `TZ` handling across all system IANA zones and transitions from 1970 to 2100 on CRuby 3.4 / 4.1 and Spinel `2026.12.22.1`.
+`bin/check_tz` compares every system IANA zone with CRuby's own `TZ` handling from 1970 to 2037 and with Python's `zoneinfo` from 1900 to 2100, then CRuby with Spinel `2026.12.22.1`.
 
 ## License
 

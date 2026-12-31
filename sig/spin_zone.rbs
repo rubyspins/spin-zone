@@ -186,6 +186,8 @@ module SpinZone
 
   class Zone
     SEARCH_WINDOW: Integer
+    AMBIGUOUS_POLICIES: Array[Symbol]
+    NONEXISTENT_POLICIES: Array[Symbol]
 
     @transitions: Array[Integer]
     @type_indices: Array[Integer]
@@ -224,6 +226,7 @@ module SpinZone
 
     private
 
+    def validate_policies: (Symbol ambiguous, Symbol nonexistent) -> nil
     def to_epoch_sec: (Time | Integer utc_time) -> Integer
     def coerce_utc_time: (Time | Integer utc_time) -> Time
     def find_transition_index: (Integer utc_sec) -> Integer

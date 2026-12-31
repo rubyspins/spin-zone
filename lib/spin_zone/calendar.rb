@@ -1,7 +1,8 @@
 # strict: true
 
 module SpinZone
-  # Pure integer civil-calendar calculations (Howard Hinnant's algorithms).
+  # Pure integer civil-calendar calculations (Howard Hinnant's algorithms). Ruby's `/` rounds down,
+  # so dates before the epoch and before year 0 need no case of their own.
   # Identical results on CRuby and Spinel across all 64-bit years without allocating Time.
   module Calendar
     SECONDS_PER_DAY = 86_400
@@ -18,7 +19,7 @@ module SpinZone
     # Days since 1970-01-01 (Unix epoch day 0).
     def self.days_from_civil(year, month, day)
       adj_year = month <= 2 ? year - 1 : year
-      era = adj_year >= 0 ? adj_year / 400 : (adj_year - 399) / 400
+      era = adj_year / 400
       yoe = adj_year - (era * 400)
       doy = (((153 * (month + (month > 2 ? -3 : 9))) + 2) / 5) + day - 1
       doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy
@@ -28,7 +29,7 @@ module SpinZone
     # Returns [year, month, day] for days since 1970-01-01.
     def self.civil_from_days(days)
       shifted = days + 719_468
-      era = shifted >= 0 ? shifted / 146_097 : (shifted - 146_096) / 146_097
+      era = shifted / 146_097
       doe = shifted - (era * 146_097)
       yoe = (doe - (doe / 1_460) + (doe / 36_524) - (doe / 146_096)) / 365
       doy = doe - ((365 * yoe) + (yoe / 4) - (yoe / 100))
@@ -44,10 +45,7 @@ module SpinZone
     end
 
     # Returns the UTC year for a Unix epoch second.
-    def self.year_from_epoch(sec)
-      days = sec >= 0 ? sec / SECONDS_PER_DAY : ((sec + 1) / SECONDS_PER_DAY) - 1
-      civil_from_days(days)[0]
-    end
+    def self.year_from_epoch(sec) = civil_from_days(sec / SECONDS_PER_DAY)[0]
 
     # 0 = Sunday .. 6 = Saturday.
     def self.weekday_from_days(days) = (days + 4) % 7

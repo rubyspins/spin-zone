@@ -269,7 +269,37 @@ rescue ArgumentError
   "ArgumentError"
 end
 
+def check_policies_and_old_dates
+  zone = SpinZone.get("America/Chicago")
+  check("a misspelled policy raises on any day", [policy_error(zone, :frist, :raise), policy_error(zone, :raise, :skip)].join(","),
+    "invalid ambiguous policy: :frist,invalid nonexistent policy: :skip")
+  days = [[-2, 3, 1], [-401, 2, 28], [0, 1, 1], [1969, 12, 31]].map { |y, m, d| SpinZone::Calendar.days_from_civil(y, m, d) }
+  check("days before the epoch and year 0", days.map { |day| SpinZone::Calendar.civil_from_days(day).join("-") }.join(","),
+    "-2-3-1,-401-2-28,0-1-1,1969-12-31")
+  check("years before the epoch", [-1, -86_400, -31_536_000, -31_536_001].map { |sec| SpinZone::Calendar.year_from_epoch(sec) }.join(","),
+    "1969,1969,1969,1968")
+end
+
+def policy_error(zone, ambiguous, nonexistent)
+  zone.local_to_utc(2026, 5, 1, ambiguous:, nonexistent:)
+  "ok"
+rescue ArgumentError => e
+  e.message
+end
+
+def check_leap_second_file
+  head = "TZif2".b + ("\0" * 15).b
+  types = [0].pack("N") + "\0\0UTC\0".b
+  bytes = head + [0, 0, 0, 0, 1, 4].pack("N6") + types + head + [0, 0, 1, 0, 1, 4].pack("N6") + types + [0, 78_796_800, 1].pack("N3") + "\nUTC0\n".b
+  SpinZone.parse(bytes, name: "right/UTC")
+  check("a file with leap seconds", "ok", "InvalidTzfile")
+rescue SpinZone::InvalidTzfile => e
+  check("a file with leap seconds", e.message, "right/UTC: counts leap seconds, which Time does not")
+end
+
 check_core_zones
+check_policies_and_old_dates
+check_leap_second_file
 check_future_posix_footer
 check_local_to_utc
 check_day_bounds

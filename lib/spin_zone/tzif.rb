@@ -44,6 +44,8 @@ module SpinZone
 
       counts = []
       6.times { |idx| counts << read_u32(bytes, offset + 20 + (idx * 4)) }
+      raise InvalidTzfile, "#{name}: counts leap seconds, which Time does not" unless counts[2].zero?
+
       counts
     end
 
