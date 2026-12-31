@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# bin/check_tz: compares SpinZone against CRuby's own TZ handling across every zone and
+# transition in the system zoneinfo database (1970..2037), and with Python's zoneinfo from 1900
+# to 2100, then CRuby with Spinel (unsigned and --strict-rbs -DSP_RBS_CHECK).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export LANG="${LANG:-en_US.UTF-8}"
+mkdir -p build
+data=$(mktemp -d)
+cleanup() { rm -rf "$data"; }
+trap cleanup EXIT
+
+manifest="$data/manifest.txt"
+cruby_ref="$data/cruby_tz.txt"
+
+# 1. Generate manifest of all system IANA zones + transitions (1970..2037) and CRuby TZ reference,
+# plus future POSIX-footer transition points (2039..2100) for parity between CRuby and Spinel.
+ruby --enable-frozen-string-literal -I lib - "$manifest" "$cruby_ref" <<'RUBY'
+require "spin_zone"
+
+manifest_path, ref_path = ARGV
+dir = SpinZone.zoneinfo_dir
+zones = Dir.glob("**/*", base: dir).sort.select do |rel|
+  full = File.join(dir, rel)
+  next false unless File.file?(full) && SpinZone.valid_name?(rel)
+  next false if rel.start_with?("posix/", "right/")
+
+  File.binread(full, 4) == "TZif"
+end
+
+min_sec = Time.utc(1970, 1, 1).to_i
+cut_sec = Time.utc(2038, 1, 1).to_i
+mismatches = 0
+checked_cruby = 0
+
+File.open(manifest_path, "w") do |mf|
+  File.open(ref_path, "w") do |rf|
+    zones.each do |name|
+      zone = SpinZone.get(name)
+      ENV["TZ"] = name
+      trans = zone.instance_variable_get(:@transitions)
+      pts = []
+      trans.each do |ts|
+        next if ts < min_sec || ts >= cut_sec
+
+        pts << (ts - 1) << ts << (ts + 1)
+      end
+      [1970, 1995, 2026, 2037].each do |yr|
+        [1, 7].each { |mo| pts << Time.utc(yr, mo, 15, 12, 0, 0).to_i }
+      end
+      pts.uniq.each do |sec|
+        cruby = Time.at(sec).getlocal
+        period = zone.period_at(sec)
+        local = zone.utc_to_local(sec)
+        checked_cruby += 1
+        if cruby.utc_offset != local.utc_offset || cruby.dst? != period.dst? ||
+            cruby.strftime("%Y-%m-%dT%H:%M:%S%:z") != local.strftime("%Y-%m-%dT%H:%M:%S%:z")
+          warn "MISMATCH #{name} #{sec}: cruby=#{cruby.utc_offset}/#{cruby.dst?} ours=#{local.utc_offset}/#{period.dst?}"
+          mismatches += 1
+        end
+        # Sample every 10th point + all 2026/2037 points into native manifest for fast full-zone coverage
+        if sec >= Time.utc(2025, 1, 1).to_i || (checked_cruby % 10).zero?
+          mf.puts "#{name}|#{sec}"
+          rf.puts "#{name}|#{sec}|#{period.offset}|#{period.dst?}|#{period.abbreviation}|#{local.strftime("%Y-%m-%dT%H:%M:%S%:z")}"
+        end
+      end
+      # Also add post-2038 POSIX footer checks (2045, 2075, 2100) across every zone
+      [2045, 2075, 2100].each do |yr|
+        [1, 7].each do |mo|
+          sec = Time.utc(yr, mo, 15, 12, 0, 0).to_i
+          period = zone.period_at(sec)
+          local = zone.utc_to_local(sec)
+          mf.puts "#{name}|#{sec}"
+          rf.puts "#{name}|#{sec}|#{period.offset}|#{period.dst?}|#{period.abbreviation}|#{local.strftime("%Y-%m-%dT%H:%M:%S%:z")}"
+        end
+      end
+    end
+  end
+end
+
+abort "FAIL: #{mismatches} mismatches vs CRuby TZ" unless mismatches.zero?
+puts "PASS cruby TZ parity: #{checked_cruby} instants across #{zones.length} IANA zones (1970..2037)"
+RUBY
+
+# Python reads the same files with its own code, up to 2100 and in both directions.
+zoneinfo=$(ruby -I lib -r spin_zone -e 'puts SpinZone.zoneinfo_dir')
+pids=()
+for part in 0 1 2 3; do
+  ruby --enable-frozen-string-literal -I lib integration/zoneinfo_dump.rb "$part" 4 > "$data/zoneinfo-$part.txt" &
+  pids+=($!)
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+cat "$data"/zoneinfo-?.txt | python3 integration/zoneinfo_compare.py "$zoneinfo"
+
+# 2. Verify CRuby SpinZone eval, Spinel unsigned eval, and Spinel signed eval match identically
+ruby --enable-frozen-string-literal -I lib integration/tz_eval.rb "$manifest" > "$data/ruby.txt"
+diff -u "$cruby_ref" "$data/ruby.txt"
+echo "PASS tz_eval (ruby, $(wc -l < "$manifest" | tr -d ' ') instants 1970..2100)"
+
+spinel --strict-require --no-inline-rbs -I lib integration/tz_eval.rb -o build/tz_eval-unsigned > build/tz_eval-unsigned.log 2>&1 ||
+  { cat build/tz_eval-unsigned.log; exit 1; }
+build/tz_eval-unsigned "$manifest" > "$data/unsigned.txt"
+diff -u "$cruby_ref" "$data/unsigned.txt"
+echo "PASS tz_eval (spinel unsigned)"
+
+spinel --strict-require --rbs sig --strict-rbs "--cc=${CC:-cc} -DSP_RBS_CHECK" -I lib integration/tz_eval.rb -o build/tz_eval-signed > build/tz_eval-signed.log 2>&1 ||
+  { cat build/tz_eval-signed.log; exit 1; }
+build/tz_eval-signed "$manifest" > "$data/signed.txt"
+diff -u "$cruby_ref" "$data/signed.txt"
+echo "PASS tz_eval (spinel signed)"

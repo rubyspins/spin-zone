@@ -1,3 +1,16 @@
 # Added to the rules of spin-lint.
 exclude_paths:
   - bin/support
+
+detectors:
+  LongParameterList:
+    max_params: 9
+    overrides:
+      initialize:
+        max_params: 9
+  TooManyInstanceVariables:
+    max_instance_variables: 9
+  BooleanParameter:
+    enabled: false
+  MissingSafeMethod:
+    enabled: false
