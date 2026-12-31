@@ -1,7 +1,7 @@
 # strict: true
 
 module SpinZone
-  # One annual transition rule from a POSIX TZ string (Mm.w.d[/time], Jn[/time], or n[/time]).
+  # One annual transition rule from a POSIX TZ string (Mm.w.d, Jn or n, each with an optional time).
   class AnnualRule
     KIND_M = 1
     KIND_J = 2
