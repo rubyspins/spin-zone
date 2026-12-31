@@ -62,10 +62,11 @@ jobs:
           [ ! -x ./bin/compat-report-test ] || ./bin/compat-report-test
           ./bin/verify --index
 
-      - name: Check strict mode
+      - name: Check strict mode and full IANA zone parity
         run: |
           bundle install --quiet
           bin/strict
+          bin/check_tz
 
   upstream-master:
     name: Track upstream matz/spinel master (non-blocking)

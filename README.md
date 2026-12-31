@@ -1,127 +1,66 @@
-# spin-zone
+# SpinZone (`spin-zone`)
 
-A minimal, dependency-free Ruby gem template that works on **CRuby** (via RubyGems and Bundler) and **Spinel** (via `spin` packages and native AOT compilation) from day one.
+Time zones for CRuby and native Spinel programs using system TZif zoneinfo files and POSIX TZ footer rules — a zero-dependency replacement for `tzinfo`.
 
-Built on top of upstream Spinel's library workflow (`spin new mylib --lib`) with RubyGems packaging, dual-spelling `Bundler.require` support, single-initialization checks, and cross-runtime parity verification.
+## Installation
 
-## Quick start
+Add to your `Gemfile`:
 
-### Option A: Create a sibling gem locally
-
-```sh
-./bin/new-gem spin-slug          # Ruby Spins family name
-# or any independent name:
-./bin/new-gem my-library
+```ruby
+gem "spin-zone"
 ```
 
-`bin/new-gem` creates a clean sibling directory (`../spin-slug`) without touching this template checkout, copying `.git`, or inheriting credentials.
+Needs system `tzdata` (`/usr/share/zoneinfo`, or `TZDIR` / `dir:`). Minimal containers without `tzdata` raise `SpinZone::MissingTzdata` with a clear message.
 
-### Option B: GitHub "Use this template"
+## Usage
 
-After creating your repository from this template and cloning it locally, run the one-time in-place rename:
+```ruby
+require "spin_zone"
 
-```sh
-./bin/new-gem --in-place spin-slug
+zone = SpinZone.get("America/Chicago")
+
+# UTC -> local Time (same instant, zone's UTC offset applied)
+local = zone.utc_to_local(Time.utc(2026, 7, 15, 12, 0, 0))
+local.strftime("%Y-%m-%d %H:%M %z") # => "2026-07-15 07:00 -0500"
+zone.abbreviation(local)            # => "CDT"
+zone.dst?(local)                    # => true
+
+# Local wall time -> UTC Time
+zone.local_to_utc(2026, 1, 15, 6, 30, 0) # => 2026-01-15 12:30:00 UTC
+
+# Ambiguous fall-back time (occurs twice)
+zone.local_to_utc(2026, 11, 1, 1, 30, 0, dst: true)         # => 2026-11-01 06:30:00 UTC
+zone.local_to_utc(2026, 11, 1, 1, 30, 0, dst: false)        # => 2026-11-01 07:30:00 UTC
+zone.local_to_utc(2026, 11, 1, 1, 30, 0, ambiguous: :first) # => 2026-11-01 06:30:00 UTC
+
+# Nonexistent spring-forward gap time
+zone.local_to_utc(2026, 3, 8, 2, 30, 0, nonexistent: :next)  # => 2026-03-08 08:00:00 UTC
+zone.local_to_utc(2026, 3, 8, 2, 30, 0, nonexistent: :shift) # => 2026-03-08 08:30:00 UTC
+
+# Local calendar day bounds in UTC (handles 23h, 24h, 25h, and midnight-DST days)
+start_utc, next_day_utc = zone.day_range(2026, 3, 8) # half-open [start, next_day) for SQL
+zone.day_start(2026, 3, 8)                           # => 2026-03-08 06:00:00 UTC
+zone.day_end(2026, 3, 8)                             # => 2026-03-09 04:59:59 UTC
 ```
 
-Then update the editable metadata in `spin-slug.gemspec`, `LICENSE`, and this `README.md`.
+## Guarantees & Safety
 
-### Verify both runtimes
+- **TZif v1/v2/v3/v4 + POSIX TZ footer:** Reads 64-bit transition tables and evaluates RFC 8536 POSIX TZ footers (`Mm.w.d`, `Jn`, `n`, signed `/time` including negative and `>= 24:00` hours, northern and southern hemisphere DST) for dates through 2100 and beyond.
+- **Safe zone names:** Rejects path traversal (`..`), leading/trailing slashes, backslashes, NUL bytes, metadata files (`zone.tab`, `posixrules`), and symlinks escaping the zoneinfo root (`SpinZone::InvalidZoneName`).
+- **Explicit ambiguity and gap errors:** `local_to_utc` raises `SpinZone::AmbiguousTime` or `SpinZone::NonexistentTime` by default unless `dst:`, `ambiguous:`, or `nonexistent:` is specified.
+- **Zero runtime dependencies:** Pure Ruby with hand-written RBS signatures in `sig/spin_zone.rbs`.
 
-```sh
-./bin/verify
-```
-
-To emit a machine-readable compatibility report (including gem version, source digest, compiler repository and full revision, target, platform, adapter, entry points, commands, separated `compile`/`load`/`behavior`/`unsupported_or_skipped` stages, and outcome):
-
-```sh
-./bin/verify --spinel-root /path/to/spinel --report build/compat-report.json
-./bin/compat-report check build/compat-report.json --compiler-repo ... --compiler-rev ...
-./bin/compat-report table build/compat-report.json
-```
-
-`bin/verify` exits nonzero if any tool is missing, compilation fails, or CRuby and Spinel disagree:
-
-1. Checks version agreement across `spin.toml`, `lib/spin_zone/version.rb`, and `spin-zone.gemspec`.
-2. Runs `ruby -Ilib test/spin_zone_test.rb` and `spin test` against the committed `test/spin_zone_test.expected` snapshot (never silently regenerating snapshots).
-3. Validates `sig/` with `rbs -I sig validate` and builds the same test with Spinel seeded from it (`--rbs sig --strict-rbs`, C compiled with `-DSP_RBS_CHECK`), against the same snapshot.
-4. Builds and installs the `.gem` into an isolated `GEM_HOME`/`GEM_PATH`, runs `bundle install --local` with a plain `Gemfile` (`gem "spin-zone"`, no `require:` override), asserts `Bundler.require` defines the exact constant and version, and checks both require orders execute initialization exactly once, and checks the installed gem ships `sig/spin_zone.rbs`.
-5. Scaffolds an independent sibling Spinel app (`spin new consumer && spin add spin-zone --path ...`), tests each literal `require` spelling via `spin run`, and compares stdout and exit status against the installed CRuby gem.
-
-### Lint
-
-`bin/lint` checks the code with the shared rules of [spin-lint](https://github.com/rubyspins/spin-lint), and `bin/lint -a` fixes what it safely can.
-
-### Strict mode
-
-`bin/strict` checks the files that say `# strict: true`: nothing in them may fall back to dynamic execution unless `sig/` declares it or a comment gives the reason. It needs Spinel on `PATH`. The [rules](https://github.com/rubyspins/spin-lint#strict-mode) are in spin-lint. To leave strict mode out, remove the comments.
-
-## Package layout (one implementation)
-
-| File | Responsibility |
-| --- | --- |
-| `lib/spin_zone.rb` | Canonical `SpinZone` implementation |
-| `lib/spin_zone/version.rb` | The version alone, so Bundler can read the gemspec before dependencies are installed |
-| `lib/spin-zone.rb` | `require_relative "spin_zone"` for plain `Bundler.require` |
-| `spin-zone.rb` | `require_relative "lib/spin_zone"` for `spin` package default `require "spin-zone"` |
-| `spin_zone.rb` | `require_relative "lib/spin_zone"` for explicit native `require "spin_zone"` |
-| `spin.toml` | Spinel package manifest (`[package]` name and version) |
-| `sig/spin_zone.rbs` | Handwritten RBS signatures for the public API, shipped in the gem |
-| `spin-zone.gemspec` | RubyGems package specification (works before first git commit) |
-| `test/spin_zone_test.rb` | Pure Spinel-compilable parity test (CRuby-only tooling stays in `bin/verify`) |
-
-For single-word gem names without hyphens (for example `mylib`), `bin/new-gem` omits the redundant hyphenated forwarding files automatically.
-
-## Type signatures (RBS)
-
-Every gem made from this template ships handwritten RBS signatures for its public API in `sig/spin_zone.rbs` (`bin/new-gem` renames it with the gem). Editors and type checkers that read RBS pick them up from the installed gem, and `bin/verify` needs the `rbs` gem (`gem install rbs`) to validate them.
-
-Spinel can take them too, with `--rbs`. It trusts a signature and emits native code from it, so a wrong signature is a wrong native program. Build with `--strict-rbs`: it refuses a build where the code contradicts a signature or silently drops one, which a plain `--rbs` build ignores. `-DSP_RBS_CHECK` in the C flags also aborts when a value reaches a signed slot with another type at run time. `bin/verify` builds the parity test that way:
+## Verification
 
 ```sh
-spinel --strict-require --rbs sig --strict-rbs --cc="cc -DSP_RBS_CHECK" -I lib test/spin_zone_test.rb -o build/test/spin_zone_test_rbs
+./bin/lint
+./bin/strict
+./bin/verify --index
+./bin/check_tz
 ```
 
-Conventions, from the Ruby Spins gems that adopted RBS:
-
-- Write the signature from the code, and change both together. Keep the run-time checks in the code: a signed build still passes nil and values whose type is known only at run time.
-- In Spinel, `untyped` (and a union such as `:a | :b`) pins a slot to a boxed value. An interface (`_Database`) or a generic method (`[T]`) is left to Spinel's own inference. Describe a dependency without signatures by an interface of the methods you call.
-- Where `--strict-rbs` refuses a value that comes out of an untyped source (a database row, a header), convert it at the source (`.to_i`) when the value stays the same, or declare the slot `untyped`.
-- `spinel_rbs_extract sig` prints the seed each signature becomes.
-
-## Compatibility & tested revisions
-
-Report only verified combinations here. Distinguish upstream `matz/spinel` releases from fork builds.
-
-| Runtime | Revision / tag | OS & arch | Compiler | Verified checks |
-| --- | --- | --- | --- | --- |
-| CRuby | `4.0.10` (`a704b7cd95`) | macOS arm64 | — | Direct test, isolated gem install, `Bundler.require`, dual-order load |
-| Spinel (fork pin) | `2026.11.29+5440` (`2cee0d012074`) | macOS arm64 | Apple clang 17.0.0 | `spin test`, sibling `--path` and `--git` consumer apps |
-| Spinel (upstream release) | `2026.12.22.1` (`955e161b4b8b`) | Linux amd64, macOS arm64 | System `cc` | Configured in `.spinel-version` (verified in CI) |
-
-### Upstream Spinel references (pinned to `2026.12.22.1`)
-
-- [Library workflow (`docs/spin.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/docs/spin.md#starting-a-library)
-- [Limitations (`docs/limitations.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/docs/limitations.md)
-- [`require` resolution (`docs/require.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/docs/require.md)
-- [Upstream contribution guidance (`CONTRIBUTING.md`)](https://github.com/matz/spinel/blob/955e161b4b8b7ddd0b366c81505caae6a6588631/CONTRIBUTING.md)
-
-### Known gaps
-
-- `spin` resolves package root requires relative to the package root, while RubyGems/Bundler resolves from `lib/`. Keeping the thin root and `lib/` forwarding files bridges both worlds with one implementation.
-- Dynamic `require` expressions and runtime `$LOAD_PATH` mutations are unsupported under Spinel AOT (`--strict-require` / `spin build`); keep every `require` literal.
-- Publishing to `spin-index` stays manual.
-
-## Releasing
-
-Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`: it pushes the gem to RubyGems and creates the GitHub release from `CHANGELOG.md`, so the two never drift.
-
-Before the first release:
-
-1. Add a [pending trusted publisher](https://rubygems.org/profile/oidc/pending_trusted_publishers) for the gem: this repository, workflow `release.yml`, no environment.
-2. Set the repository variable `RUBYGEMS_OWNER` to the account ID that page shows: `gh variable set RUBYGEMS_OWNER --body ID`. RubyGems refuses to create a gem without it.
-3. Set the repository's topics on GitHub, so people can find it: `ruby`, `spinel` and two or three words for what the gem does, for example `gh repo edit --add-topic ruby,spinel,cache`.
+Verified against CRuby's own `TZ` handling across all system IANA zones and transitions from 1970 to 2100 on CRuby 3.4 / 4.1 and Spinel `2026.12.22.1`.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT

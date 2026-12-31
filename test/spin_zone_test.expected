@@ -1,9 +1,43 @@
-version=0.1.0
-init_count=1
-ascii=RUBY!
-trimmed=SPINEL!
-unicode=ルビー RUBY!
-tags=ruby · ルビー · native
-empty_tags=
-blank_error=name must not be blank
-nil_error=name must be a non-empty String
+ok   zoneinfo_dir exists: true
+ok   UTC winter: 2026-01-15T12:00:00+00:00 +00:00 UTC
+ok   Chicago winter 2026: 2026-01-15T06:00:00-06:00 -06:00 CST
+ok   Chicago summer 2026: 2026-07-15T07:00:00-05:00 -05:00 CDT (DST)
+ok   Kyiv winter 2026: 2026-01-15T14:00:00+02:00 +02:00 EET
+ok   Kyiv summer 2026: 2026-07-15T15:00:00+03:00 +03:00 EEST (DST)
+ok   Tokyo winter/summer: 2026-01-15T21:00:00+09:00 | 2026-07-15T21:00:00+09:00 | dst=false
+ok   Sydney southern hemisphere DST: jan=+11:00 AEDT (DST) | jul=+10:00 AEST
+ok   Lord Howe half-hour DST: jan=39600 dst=true | jul=37800 dst=false
+ok   Chatham 45-min offset: jan=+13:45 | jul=+12:45
+ok   Etc/GMT+5 sign convention: -18000 -05
+ok   Chicago 2060 spring transition (POSIX footer): 2060-03-14T01:59:59-06:00 -> 2060-03-14T03:00:00-05:00
+ok   Chicago 2060 fall transition (POSIX footer): 2060-11-07T01:59:59-05:00 -> 2060-11-07T01:00:00-06:00
+ok   Chicago 2099 summer & winter: -18000 / -21600
+ok   Sydney 2099 southern POSIX footer: jan=39600 jul=36000
+ok   local_to_utc winter: 2026-01-15T12:30:00Z
+ok   local_to_utc summer: 2026-07-15T12:30:00Z
+ok   nonexistent default raises: SpinZone::NonexistentTime
+ok   nonexistent :next: 2026-03-08T08:00:00Z
+ok   nonexistent :shift: 2026-03-08T08:30:00Z
+ok   ambiguous default raises: SpinZone::AmbiguousTime
+ok   ambiguous dst: true: 2026-11-01T06:30:00Z
+ok   ambiguous dst: false: 2026-11-01T07:30:00Z
+ok   ambiguous :first / :last: 2026-11-01T06:30:00Z | 2026-11-01T07:30:00Z
+ok   future 2060 gap :next: 2060-03-14T08:00:00Z
+ok   future 2060 fold dst: true/false: 2060-11-07T06:30:00Z | 2060-11-07T07:30:00Z
+ok   Chicago normal day: 2026-01-15T06:00:00Z..2026-01-16T05:59:59Z len=86400
+ok   Chicago 23h spring day: 2026-03-08T06:00:00Z..2026-03-09T04:59:59Z len=82800
+ok   Chicago 25h fall day: 2026-11-01T05:00:00Z..2026-11-02T05:59:59Z len=90000
+ok   midnight spring-forward day: 2026-03-08T01:00:00-04:00 len=82800
+ok   midnight fall-back day: 2026-11-01T00:00:00-04:00 len=90000
+ok   Jn rule leap vs non-leap Mar 1: 2026=false->true | 2028=false->true
+ok   n rule leap vs non-leap: 2026=true | 2028_feb29=true
+ok   TZif v3 negative /time: -7200->-3600
+ok   TZif v3 >24h /time: 7200->10800
+ok   unsafe names rejected by valid_name?: true
+ok   path traversal raises InvalidZoneName: SpinZone::InvalidZoneName
+ok   unknown zone raises UnknownZone: SpinZone::UnknownZone
+ok   missing tzdata raises MissingTzdata: SpinZone::MissingTzdata
+ok   corrupt TZif raises InvalidTzfile: SpinZone::InvalidTzfile
+ok   symlink escape raises InvalidZoneName: SpinZone::InvalidZoneName
+ok   invalid calendar dates raise ArgumentError: ArgumentError,ArgumentError,ArgumentError
+all checks pass
